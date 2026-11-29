@@ -54,5 +54,5 @@
 		"build": "tsc",
 		"test": "npm run build && node --test --test-isolation=none test/*.test.js"
 	},
-	"version": "1.0.0"
+	"version": "0.6.0"
 }
