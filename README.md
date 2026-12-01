@@ -301,7 +301,7 @@ class FastifyServer {
 
   httpCall(originRequest: FastifyRequest, finalResponse: FastifyReply): Promise<never>
 
-  run(): Promise<void>
+  run(register?: (server: FastifyInstance) => void | Promise<void>): Promise<void>
 }
 ```
 
@@ -345,7 +345,11 @@ Main request handler used for all HTTP methods on the `/*` route.
 You generally do not call this method directly; it is registered internally by
 `run()`.
 
-#### `run(): Promise<void>`
+#### `run(register?): Promise<void>`
+
+The optional callback receives the prepared Fastify instance, with the standard session and HTTP routes
+already registered, before the listener starts. Register additional routes or plugins inside the callback.
+The server waits for asynchronous registration to complete.
 
 Creates the underlying Fastify instance, registers the required plugins,
 configures the routes and starts listening on the configured `host` and

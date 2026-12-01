@@ -417,10 +417,11 @@ export class FastifyServer
 		return server
 	}
 
-	async run()
+	async run(register?: (server: FastifyInstance) => void | Promise<void>)
 	{
 		const server = this.prepare()
 
+		await register?.(server)
 		await server.listen({ host: this.config.host, port: this.config.port })
 
 		console.log(
