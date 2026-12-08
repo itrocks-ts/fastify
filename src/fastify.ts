@@ -26,8 +26,6 @@ import { resolve }              from 'node:path'
 import { sep }                  from 'node:path'
 import { parse }                from 'qs'
 
-const publicAssetExtensions = new Set(['css', 'ico', 'jpg', 'png', 'svg', 'woff', 'woff2'])
-
 export type FastifyConfig = {
 	assetPath:         string
 	cookie?:           CookieOptions
@@ -48,12 +46,24 @@ export type FastifyConfig = {
 	store:             SessionStore
 }
 
+export type FastifyDependencies = {
+	parseFormData: (data: string | RecursiveValueObject) => RecursiveValueObject
+}
+
 type Transaction      = <T>(operation: (data: Record<string, any>) => T | Promise<T>) => Promise<T>
 type TransactionStore = SessionStore & {
 	refresh?(id: string, session: object): Promise<void>
 	transact<T>(id: string, session: object, operation: (data: Record<string, any>) => T | Promise<T>): Promise<T>
 }
-const transactions = new WeakMap<object, Transaction>()
+
+const depends: FastifyDependencies = { parseFormData }
+const publicAssetExtensions        = new Set(['css', 'ico', 'jpg', 'png', 'svg', 'woff', 'woff2'])
+const transactions                 = new WeakMap<object, Transaction>()
+
+export function fastifyDependsOn(dependencies: Partial<FastifyDependencies>)
+{
+	Object.assign(depends, dependencies)
+}
 
 function applicationPath(
 	request: FastifyRequest, prefix: string, proxyKeepsPrefix: boolean
@@ -295,7 +305,7 @@ export class FastifyServer
 			name:       error.name,
 			statusCode: error.statusCode
 		})
-		if (error.validation || (error.code === 'FORM_LIMIT')) {
+		if (error.validation) {
 			reply.code(400).send({
 				error: 'Bad Request',
 				message: 'Invalid request.',
@@ -380,7 +390,7 @@ export class FastifyServer
 		})
 
 		server.register(fastifyCookie)
-		server.register(fastifyFormbody, { parser: formData })
+		server.register(fastifyFormbody, { parser: body => depends.parseFormData(body) })
 		server.register(fastifyMultipart, {
 			attachFieldsToBody: true,
 			limits:             { fileSize: this.config.fileSize ?? 1e9 }
@@ -439,15 +449,6 @@ export class FastifyServer
 
 }
 
-function formData(body: string)
-{
-	const parameterLimit = 1000
-	if (body.split('&', parameterLimit + 1).length > parameterLimit) {
-		throw Object.assign(new RangeError('Too many form fields'), { code: 'FORM_LIMIT', statusCode: 400 })
-	}
-	return parse(body, { allowDots: true, parameterLimit })
-}
-
 async function multipartData(data: any)
 {
 	const result: RecursiveValueObject = Object.create(null)
@@ -466,7 +467,16 @@ async function multipartData(data: any)
 		}
 		result[fieldname].push(value)
 	}
-	return parse(result as Record<string, string>, { allowDots: true }) as RecursiveValueObject
+	return depends.parseFormData(result)
+}
+
+export function parseFormData(data: string | RecursiveValueObject): RecursiveValueObject
+{
+	return parse(data as string | Record<string, string>, {
+		allowDots:        true,
+		allowEmptyArrays: true,
+		parameterLimit:   Infinity
+	}) as RecursiveValueObject
 }
 
 async function multipartItem(data: any)

@@ -3,8 +3,9 @@ const { RequestFile, Response } = require('@itrocks/request-response')
 const assert                   = require('node:assert/strict')
 const { it }                   = require('node:test')
 const { FastifyServer }        = require('../cjs/fastify')
+const { fastifyDependsOn, parseFormData } = require('../cjs/fastify')
 
-it('parses dotted fields in both form encodings and preserves multipart files', async () => {
+it('parses dotted fields and empty arrays in both form encodings and preserves multipart files', async () => {
 	const requests = []
 	const server = new FastifyServer({
 		assetPath: process.cwd(),
@@ -19,26 +20,41 @@ it('parses dotted fields in both form encodings and preserves multipart files', 
 		const app = server.prepare()
 		const url = '/save'
 		const formHeaders = { 'content-type': 'application/x-www-form-urlencoded' }
-		const form = 'crew._present=1&crew.1.id=7&crew.1.active=0&crew.1.active=1'
+		const form = 'crew%5B%5D=&crew.1.id=7&crew.1.active=0&crew.1.active=1'
+			+ '&crew.1.notes%5B%5D=&emptyCrew%5B%5D=&note=%5B%5D'
 		assert.equal((await app.inject({ headers: formHeaders, method: 'POST', payload: form, url })).statusCode, 200)
-		assert.deepEqual(requests[0], { crew: { 1: { id: '7', active: ['0', '1'] }, _present: '1' } })
+		assert.deepEqual(requests[0], {
+			crew: [{ id: '7', active: ['0', '1'], notes: [] }],
+			emptyCrew: [],
+			note: '[]'
+		})
 
 		const uploads = [
-			'--test', 'Content-Disposition: form-data; name="crew._present"', '', '1',
+			'--test', 'Content-Disposition: form-data; name="emptyCrew[]"', '', '',
 			'--test', 'Content-Disposition: form-data; name="crew.1.attachment"; filename="test.txt"',
-			'Content-Type: text/plain', '', 'file content', '--test--', ''
+			'Content-Type: text/plain', '', 'file content',
+			'--test', 'Content-Disposition: form-data; name="crew[]"', '', '',
+			'--test--', ''
 		].join('\r\n')
 		const headers = { 'content-type': 'multipart/form-data; boundary=test' }
 		assert.equal((await app.inject({ headers, method: 'POST', payload: uploads, url })).statusCode, 200)
 		assert.deepEqual(requests[1], {
-			crew: { 1: { attachment: new RequestFile('test.txt', Buffer.from('file content')) }, _present: '1' }
+			crew: [{ attachment: new RequestFile('test.txt', Buffer.from('file content')) }],
+			emptyCrew: []
 		})
 
-		const payload = form + '&field=1'.repeat(1000)
-		assert.equal((await app.inject({ headers: formHeaders, method: 'POST', payload, url })).statusCode, 400)
-		assert.equal(requests.length, 2)
+		const fields  = Array.from({ length: 1001 }, (_, index) => ['field' + index, String(index)])
+		const payload = new URLSearchParams(fields).toString()
+		assert.equal((await app.inject({ headers: formHeaders, method: 'POST', payload, url })).statusCode, 200)
+		assert.deepEqual(requests[2], Object.fromEntries(fields))
+
+		fastifyDependsOn({ parseFormData: data => ({ encoding: typeof data }) })
+		assert.equal((await app.inject({ headers: formHeaders, method: 'POST', payload: form, url })).statusCode, 200)
+		assert.equal((await app.inject({ headers, method: 'POST', payload: uploads, url })).statusCode, 200)
+		assert.deepEqual(requests.slice(3), [{ encoding: 'string' }, { encoding: 'object' }])
 	}
 	finally {
+		fastifyDependsOn({ parseFormData })
 		await server.stop()
 	}
 })

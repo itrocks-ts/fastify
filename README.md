@@ -171,6 +171,17 @@ An absent or invalid prefix uses the origin root.
 Root-relative `Location` headers and URL fields in the configured web app manifest are prefixed when served.
 Templates receive `request.publicUrl` from the application integration; the adapter does not rewrite HTML or scripts.
 
+### Form data
+
+The default `parseFormData` function uses `qs` with dotted paths and empty arrays enabled.
+A form field named `crew[]` with an empty value gives `{ crew: [] }` when sent on its own.
+When the same form also sends `crew.1.job`, `crew` contains the submitted row.
+The same parser handles URL-encoded and multipart data.
+URL-encoded forms are subject to Fastify's body size limit. Multipart forms use the multipart plugin's limits.
+
+Call `fastifyDependsOn({ parseFormData })` to supply another parser. It receives the URL-encoded body as a string
+or the flat multipart fields, including file values as `RequestFile` instances, as an object.
+
 ### `type FastifyConfig`
 
 Configuration object used to build a `FastifyServer` instance.
@@ -255,7 +266,6 @@ Converts a `FastifyRequest` instance into an `@itrocks/request-response`
 - Builds a new `Request` with the HTTP method, protocol, host, port, path, headers, URL parameters and body data.
 - Parses URL-encoded and multipart form fields with dotted names into nested objects. Multipart uploads are
   `RequestFile` objects from `@itrocks/request-response`.
-- Rejects URL-encoded forms with more than 1,000 fields with HTTP 400.
 
 #### Return value
 
