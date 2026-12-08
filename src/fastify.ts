@@ -100,20 +100,25 @@ function sessionBridge(request: FastifyRequest, store?: SessionStore)
 			if (property === 'reload' && store && 'refresh' in store) return (callback?: (error?: unknown) => void) => {
 				const operation = sessionOperation(request, session, () =>
 					(store as TransactionStore).refresh!(sessionStoreId(session), session))
-				if (callback) { void operation.then(() => callback(), callback); return }
+				if (callback) {
+					operation.then(() => callback(), callback)
+					return
+				}
 				return operation
 			}
-			const value   = session?.[property]
-			return (typeof value === 'function') ? value.bind(session) : value
+			const value = session?.[property]
+			return (typeof value === 'function')
+				? value.bind(session)
+				: value
 		},
 		getOwnPropertyDescriptor: (_target, property) => ({
 			configurable: true,
 			enumerable:   !!request.session && Object.prototype.propertyIsEnumerable.call(request.session, property)
 		}),
-		has:     (_target, property) => !!request.session && (property in request.session),
-		ownKeys: () => request.session ? Reflect.ownKeys(request.session) : [],
+		has:     (_target, property)        => !!request.session && (property in request.session),
+		ownKeys: ()                         => request.session ? Reflect.ownKeys(request.session) : [],
 		set:     (_target, property, value) => {
-			request.session ??= {} as any
+			request.session                  ??= {} as any
 			(request.session as any)[property] = value
 			return true
 		}
@@ -130,10 +135,13 @@ function sessionBridge(request: FastifyRequest, store?: SessionStore)
 /** Stop response autosave after the store rejects this request generation, preserving the caller's response. */
 async function sessionOperation<T>(request: FastifyRequest, session: object, operation: () => Promise<T>): Promise<T>
 {
-	try { return await operation() }
+	try {
+		return await operation()
+	}
 	catch (error) {
-		if ((error as { code?: string } | null)?.code === 'SESSION_STALE' && request.session === session)
+		if (((error as { code?: string } | null)?.code === 'SESSION_STALE') && (request.session === session)) {
 			request.session = null as any
+		}
 		throw error
 	}
 }
@@ -173,7 +181,10 @@ function forwardedPrefix(request: FastifyRequest): string
 	}
 	const path = prefix.replace(/\/+$/, '')
 	if (
-		!path || !path.startsWith('/') || path.startsWith('//') || /[\s,"'<>\\?#]/.test(path)
+		!path
+		|| !path.startsWith('/')
+		|| path.startsWith('//')
+		|| /[\s,"'<>\\?#]/.test(path)
 		|| (new URL(path, 'http://localhost').pathname !== path)
 	) {
 		return ''
@@ -214,7 +225,9 @@ export function requestIsSameOrigin(request: FastifyRequest): boolean
 	const origin    = request.headers.origin
 	const fetchSite = request.headers['sec-fetch-site']
 	if (typeof origin === 'string') {
-		if (origin === 'null') return fetchSite === 'same-origin'
+		if (origin === 'null') {
+			return fetchSite === 'same-origin'
+		}
 		try {
 			return new URL(origin).origin === new URL(`${request.protocol}://${request.host}`).origin
 		}
@@ -235,13 +248,12 @@ export class FastifyServer
 	server?: FastifyInstance
 
 	constructor(public config: FastifyConfig)
-	{
-	}
+	{}
 
 	async addImportsToFrontScripts(fromScript: string)
 	{
-		const assetPath      = resolve(this.config.assetPath)
-		const contained      = (filePath: string) => {
+		const assetPath = resolve(this.config.assetPath)
+		const contained = (filePath: string) => {
 			const fromAssetPath = relative(assetPath, filePath)
 			return (fromAssetPath !== '..')
 				&& !fromAssetPath.startsWith('..' + sep)
@@ -261,16 +273,10 @@ export class FastifyServer
 		matches.forEach(match => {
 			const matchPath = match[1]
 			const fileName  = resolve(normalize(
-				matchPath.startsWith('@itrocks/')
-					? (assetPath + '/' + matchPath)
-					: (
-						matchPath.startsWith('/lib/')
-							? (assetPath + matchPath)
-							: (
-								matchPath.startsWith('/node_modules/')
-									? (assetPath + '/lib/' + matchPath.slice(14))
-									: (basePath + '/' + matchPath)
-					))
+				  matchPath.startsWith('@itrocks/')      ? (assetPath + '/'     + matchPath)
+				: matchPath.startsWith('/lib/')          ? (assetPath           + matchPath)
+				: matchPath.startsWith('/node_modules/') ? (assetPath + '/lib/' + matchPath.slice(14))
+				:                                          (basePath  + '/'     + matchPath)
 			))
 			if (!contained(fileName)) return
 			const frontScript = fileName.slice(assetPath.length)
@@ -287,12 +293,19 @@ export class FastifyServer
 		// Templates register entries dynamically. Resolve their graph even when cached parents skip HTTP entirely.
 		return this.discovery ??= (async () => {
 			while (true) {
-				const file = this.config.frontScripts.map(script => resolve(this.config.assetPath, '.' + script
-					.replace(/^\/@itrocks\//, '/node_modules/@itrocks/').replace(/^\/lib\//, '/node_modules/')))
-					.find(path => !this.scannedFrontScripts.includes(path))
+				const file = this.config.frontScripts.map(script => {
+					script = script
+						.replace(/^\/@itrocks\//, '/node_modules/@itrocks/')
+						.replace(/^\/lib\//, '/node_modules/')
+					return resolve(this.config.assetPath, '.' + script)
+				}).find(path => !this.scannedFrontScripts.includes(path))
 				if (!file) break
-				try { await this.addImportsToFrontScripts(file) }
-				catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error }
+				try {
+					await this.addImportsToFrontScripts(file)
+				}
+				catch (error) {
+					if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error
+				}
 				this.scannedFrontScripts.push(file)
 			}
 		})().finally(() => { this.discovery = undefined })
@@ -307,15 +320,15 @@ export class FastifyServer
 		})
 		if (error.validation) {
 			reply.code(400).send({
-				error: 'Bad Request',
-				message: 'Invalid request.',
+				error:      'Bad Request',
+				message:    'Invalid request.',
 				statusCode: 400
 			})
 		}
 		else {
 			reply.code(500).send({
-				error: 'Internal Server Error',
-				message: 'Something went wrong. We are working on it.',
+				error:      'Internal Server Error',
+				message:    'Something went wrong. We are working on it.',
 				statusCode: 500
 			})
 		}
