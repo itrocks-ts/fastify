@@ -279,7 +279,7 @@ export class FastifyServer
 				:                                          (basePath  + '/'     + matchPath)
 			))
 			if (!contained(fileName)) return
-			const frontScript = fileName.slice(assetPath.length)
+			const frontScript = fileName.slice(assetPath.length).replaceAll('\\', '/')
 				.replace(/^\/node_modules\/@itrocks\//, '/@itrocks/')
 				.replace(/^\/node_modules\//, '/lib/')
 			if (!this.config.frontScripts.includes(frontScript)) {
